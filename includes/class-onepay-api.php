@@ -38,12 +38,12 @@ final class OnePay_WC_Api
             'method' => $method, 'timeout' => 20, 'redirection' => 0, 'sslverify' => true, 'limit_response_size' => 1048576,
             'headers' => array('Authorization' => 'Bearer ' . $this->key, 'Accept' => 'application/json', 'User-Agent' => 'onepay-woocommerce/' . ONEPAY_WC_VERSION),
         );
-        if ($body !== null) { $args['headers']['Content-Type'] = 'application/json'; $args['body'] = wp_json_encode($body); }
+        if ($body !== null) { $args['headers']['Content-Type'] = 'application/json'; $args['body'] = wp_json_encode($body, JSON_INVALID_UTF8_SUBSTITUTE); }
         $res = wp_remote_request($this->base . $path, $args);
         if (is_wp_error($res)) throw new Exception('01Pay is unreachable: ' . $res->get_error_message());
         $code = (int)wp_remote_retrieve_response_code($res);
         $data = json_decode((string)wp_remote_retrieve_body($res), true);
-        if ($code >= 400) throw new Exception(is_array($data) && isset($data['message']) ? (string)$data['message'] : 'HTTP ' . $code);
+        if ($code >= 400) throw new Exception(is_array($data) && isset($data['message']) ? (string)$data['message'] : 'HTTP ' . $code, $code);
         if ($code >= 300 || !is_array($data)) throw new Exception('Unexpected answer from 01Pay (HTTP ' . $code . ').');
         return $data;
     }
