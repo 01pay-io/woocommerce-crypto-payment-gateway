@@ -48,36 +48,39 @@ class OnePay_WC_Gateway extends WC_Payment_Gateway
             'base_url' => array('title' => __('01Pay address', 'onepay-woocommerce'), 'type' => 'text', 'description' => __('The 01Pay address: https://app.01pay.io', 'onepay-woocommerce'), 'default' => ''),
             'api_key' => array('title' => __('API key', 'onepay-woocommerce'), 'type' => 'password', 'description' => __('Dashboard → API keys. Scopes: "Create invoices" and "Read invoices" only.', 'onepay-woocommerce'), 'default' => ''),
             'webhook_secret' => array('title' => __('Webhook secret', 'onepay-woocommerce'), 'type' => 'password', 'description' => sprintf(__('Dashboard → Webhooks: set the endpoint to %s and paste the signing secret here.', 'onepay-woocommerce'), '<code>' . esc_html($hook) . '</code>'), 'default' => ''),
-            'usd_rate' => array('title' => __('USD per 1 unit of store currency', 'onepay-woocommerce'), 'type' => 'text', 'description' => __('Only if your store currency is not USD, e.g. 1.08 for EUR. Empty = the method is hidden for non-USD stores.', 'onepay-woocommerce'), 'default' => ''),
+            'usd_rate' => array('title' => __('USD per 1 unit of store currency', 'onepay-woocommerce'), 'type' => 'text', 'description' => __('Leave empty: 01Pay converts your prices itself at the current rate. Enter a number only to use your own rate, for example 1.08 for EUR.', 'onepay-woocommerce'), 'default' => ''),
             'order_prefix' => array('title' => __('Order id prefix', 'onepay-woocommerce'), 'type' => 'text', 'description' => __('Keeps ids unique if several shops share one 01Pay account.', 'onepay-woocommerce'), 'default' => 'wc-'),
         );
     }
 
     private function api() { return new OnePay_WC_Api($this->get_option('base_url'), $this->get_option('api_key')); }
 
-    /** USD amount for an order, or null when it cannot be priced. */
-    private function usd_amount($order)
+    /** The shop's own rate belongs to its main currency; the others are always converted by 01Pay. */
+    private function rate($currency) { return strtoupper($currency) === strtoupper((string)get_option('woocommerce_currency')) ? $this->get_option('usd_rate') : ''; }
+
+    /** What to ask 01Pay for, or null when the order cannot be priced. */
+    private function price($order) { return OnePay_WC_Order::price($order->get_total(), $order->get_currency(), $this->rate($order->get_currency())); }
+
+    /** Is this checkout still for the price of today? */
+    private function same_price(array $c, array $price)
     {
-        $total = (float)$order->get_total();
-        if (strtoupper($order->get_currency()) === 'USD') return round($total, 2);
-        $rate = (float)str_replace(',', '.', (string)$this->get_option('usd_rate'));
-        return $rate > 0 ? round($total * $rate, 2) : null;
+        if (isset($price['amount_usd'])) return empty($c['price_currency']) && abs((float)$c['amount_usd'] - $price['amount_usd']) < 0.005;
+        return ($c['price_currency'] ?? '') === $price['price_currency'] && abs((float)$c['price_amount'] - (float)$price['price_amount']) < 0.0005;
     }
 
     public function is_available()
     {
         if (!parent::is_available()) return false;
         if (!OnePay_WC_Api::valid_key($this->get_option('api_key')) || !OnePay_WC_Api::valid_base($this->get_option('base_url'))) return false;
-        if (strtoupper(get_woocommerce_currency()) !== 'USD' && (float)str_replace(',', '.', (string)$this->get_option('usd_rate')) <= 0) return false;
-        return true;
+        return OnePay_WC_Order::price(1000, get_woocommerce_currency(), $this->rate(get_woocommerce_currency())) !== null;
     }
 
     public function process_payment($order_id)
     {
         $order = wc_get_order($order_id);
         if (!$order) return array('result' => 'failure');
-        $usd = $this->usd_amount($order);
-        if (!$usd || $usd <= 0) { wc_add_notice(__('This order cannot be paid in crypto.', 'onepay-woocommerce'), 'error'); return array('result' => 'failure'); }
+        $price = $this->price($order);
+        if (!$price) { wc_add_notice(__('This order cannot be paid in crypto.', 'onepay-woocommerce'), 'error'); return array('result' => 'failure'); }
 
         try {
             $api = $this->api();
@@ -89,7 +92,7 @@ class OnePay_WC_Gateway extends WC_Payment_Gateway
                     $c = null; // opened with another 01Pay account
                 }
                 if ($c && in_array($c['status'], self::PAID, true)) { $this->apply($order, $c); return array('result' => 'success', 'redirect' => $this->get_return_url($order)); }
-                if ($c && !in_array($c['status'], self::DEAD, true) && abs((float)$c['amount_usd'] - $usd) < 0.005) {
+                if ($c && !in_array($c['status'], self::DEAD, true) && $this->same_price($c, $price)) {
                     return array('result' => 'success', 'redirect' => $c['pay_url']);
                 }
             }
@@ -97,9 +100,8 @@ class OnePay_WC_Gateway extends WC_Payment_Gateway
             for ($i = 0, $c = null; $i < 8 && !$c; $i++) {
                 $attempt++;
                 try {
-                    $c = $api->create_checkout(array(
+                    $c = $api->create_checkout($price + array(
                         'order_id' => $this->prefix() . $order->get_id() . $this->mark($order) . ($attempt > 1 ? '-' . $attempt : ''),
-                        'amount_usd' => number_format($usd, 2, '.', ''),
                         'description' => mb_substr(sprintf(__('Order #%s', 'onepay-woocommerce'), $order->get_order_number()) . ' · ' . get_bloginfo('name'), 0, 200, 'UTF-8'),
                         'success_url' => $this->get_return_url($order),
                         'cancel_url' => wc_get_checkout_url(),
@@ -118,7 +120,7 @@ class OnePay_WC_Gateway extends WC_Payment_Gateway
             $order->save();
             if (in_array($c['status'], self::PAID, true)) { $this->apply($order, $c); return array('result' => 'success', 'redirect' => $this->get_return_url($order)); }
             if (!$order->has_status('pending')) $order->update_status('pending');
-            $order->add_order_note(sprintf(__('01Pay checkout %s opened for $%s.', 'onepay-woocommerce'), $c['id'], number_format($usd, 2, '.', '')));
+            $order->add_order_note(sprintf(__('01Pay checkout %1$s opened for %2$s.', 'onepay-woocommerce'), $c['id'], OnePay_WC_Order::money($c)));
             return array('result' => 'success', 'redirect' => $c['pay_url']);
         } catch (Exception $e) {
             wc_get_logger()->warning('01Pay: ' . $e->getMessage(), array('source' => 'onepay'));
@@ -207,7 +209,7 @@ class OnePay_WC_Gateway extends WC_Payment_Gateway
         }
         if ($paid) {
             if (!$this->enough($order, $c)) {
-                $text = sprintf(__('01Pay: checkout amount $%s does not match the order; check by hand.', 'onepay-woocommerce'), $c['amount_usd']);
+                $text = sprintf(__('01Pay: the checkout is for %s, which does not match the order; check by hand.', 'onepay-woocommerce'), OnePay_WC_Order::money($c));
                 $this->once($order, $c, $text);
                 if (!$order->has_status('on-hold')) $order->update_status('on-hold');
                 return;
@@ -236,10 +238,13 @@ class OnePay_WC_Gateway extends WC_Payment_Gateway
 
     private function enough($order, array $c)
     {
-        $usd = $this->usd_amount($order);
-        if ($usd === null) return false;
+        if (!empty($c['price_currency'])) return OnePay_WC_Order::enough($c, $order->get_total(), $order->get_currency());
+        $price = $this->price($order);
+        // Opened at a rate the shop has removed since: 01Pay's own rate is the measure.
+        $usd = isset($price['amount_usd']) ? $price['amount_usd'] : (float)$order->get_total() * $this->api()->usd_rate(strtoupper($order->get_currency()));
+        if ($usd <= 0) return false;
         $open = $order->get_meta(self::META_TOTALS);
-        // Another currency: the shop may have edited its rate since the checkout was opened. The order's own total must be the same.
+        // At the shop's own rate: it may have been edited since the checkout was opened. The order's own total must be the same.
         $same = strtoupper($order->get_currency()) !== 'USD' && is_array($open) && isset($open[$c['id']]) && abs((float)$open[$c['id']] - (float)$order->get_total()) < 0.005;
         return (float)$c['amount_usd'] >= ($same ? $usd * 0.8 : $usd - 0.005);
     }

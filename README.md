@@ -9,7 +9,7 @@ Accept USDT, USDC, Bitcoin, Ethereum, Solana, Litecoin and other coins in a Word
 | | |
 |---|---|
 | Works with | WooCommerce 6.0+, WordPress 5.8+, PHP 7.4+ |
-| Version | 1.0.1 |
+| Version | 1.1.0 |
 | Coins | USDT, USDC, BTC, ETH, SOL, BNB, TRX, LTC, DOGE and others on 24 networks |
 | Fee | 0.4% of each credited payment, no monthly cost |
 | Chargebacks | None: a confirmed crypto transfer cannot be reversed |
@@ -41,7 +41,9 @@ You need three things from the [01Pay dashboard](https://app.01pay.io):
 
 ## Store currency
 
-If the store does not use dollars, set a rate in the settings: how many dollars one unit of your currency costs, for example `1.08` for the euro. Without a rate the method stays hidden, so buyers never see a wrong amount.
+Prices may be in euros, zlotys, liras and more than 130 other currencies. Leave the rate field empty: 01Pay converts the order at the current rate, and the buyer sees your price and the exact amount in the coin.
+
+To use your own rate, enter how many dollars one unit of your currency is worth, for example `1.08` for the euro. You also need it for a currency that is not in the [list](https://01pay.io/docs/#currencies).
 
 ## Good to know
 

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: 01Pay — Crypto Payments for WooCommerce
  * Description: Accept USDT, USDC, BTC, ETH, TON, SOL and more on 18 networks. The buyer picks a coin on the 01Pay page; the order is marked paid once the payment is confirmed on chain.
- * Version: 1.0.1
+ * Version: 1.1.0
  * Requires Plugins: woocommerce
  * Requires at least: 5.8
  * Requires PHP: 7.4
@@ -14,7 +14,7 @@
  */
 if (!defined('ABSPATH')) exit;
 
-define('ONEPAY_WC_VERSION', '1.0.1');
+define('ONEPAY_WC_VERSION', '1.1.0');
 define('ONEPAY_WC_FILE', __FILE__);
 
 add_action('before_woocommerce_init', function () {
@@ -27,6 +27,7 @@ add_action('before_woocommerce_init', function () {
 add_action('plugins_loaded', function () {
     if (!class_exists('WC_Payment_Gateway')) return;
     require_once __DIR__ . '/includes/class-onepay-api.php';
+    require_once __DIR__ . '/includes/OnePayOrder.php';
     require_once __DIR__ . '/includes/class-onepay-gateway.php';
     add_filter('woocommerce_payment_gateways', function ($g) { $g[] = 'OnePay_WC_Gateway'; return $g; });
 });

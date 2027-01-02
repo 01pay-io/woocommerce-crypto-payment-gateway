@@ -31,6 +31,20 @@ final class OnePay_WC_Api
         return $this->call('GET', '/v1/checkouts/' . $id);
     }
 
+    /** Dollars for one unit of a currency by 01Pay's current rate; 0 when it is not known. */
+    public function usd_rate($currency)
+    {
+        try {
+            $a = $this->call('GET', '/v1/currencies');
+        } catch (Exception $e) {
+            return 0.0;
+        }
+        foreach (isset($a['items']) && is_array($a['items']) ? $a['items'] : array() as $i) {
+            if (isset($i['currency'], $i['usd']) && $i['currency'] === $currency) return (float)$i['usd'];
+        }
+        return 0.0;
+    }
+
     private function call($method, $path, $body = null)
     {
         if (!self::valid_key($this->key) || !self::valid_base($this->base)) throw new Exception('01Pay is not configured.');

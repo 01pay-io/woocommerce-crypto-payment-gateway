@@ -3,7 +3,7 @@ name: Bug
 about: Something does not work
 ---
 
-**Versions** (WooCommerce, PHP, this plugin: 1.0.1)
+**Versions** (WooCommerce, PHP, this plugin: 1.1.0)
 
 **What happens, and what you expected**
 
